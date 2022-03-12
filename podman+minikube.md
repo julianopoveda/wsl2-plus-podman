@@ -1,0 +1,133 @@
+# Podman + minikube
+
+Agora que já instalamos o podman no WSL é hora de começar a briga para fazer o kubernetes usar o podman no lugar do docker. Neste post vou instalar e configurar o [minikube](https://minikube.sigs.k8s.io/docs/) pelo fato dele ser a distribuição mais popular de kubernetes para ambiente de desenvolvimento.
+
+Para fazer o podman rodar rodar junto com o minikube, precisaremos instalar 3 ferramentas:
+
+- O próprio minikube
+- O kubectl
+- Um runtime, que no nosso caso será o CRI-O
+
+Como o post ficou grande e cheio de seções que podem ser puladas dependendo do que já esta instalado a configurado na máquina, julguei necessário colocar um índice.
+De nada :wink:
+#adicionar o indice
+
+## Entendendo os conceitos de driver e runtime
+
+> Sessão opcional: se você já entende o que são os conceitos de driver runtime ou não quer ir direto para a instalação pode pular para a [instalação do minikube](#instalando-o-minikube)
+Antes de começar com o hands on de verdade, primeiro é necessário entender o básico de driver e runtime no mundo de containers.
+
+### Runtime
+
+O runtime é responsável por controlar todo o ciclo de vida do container. Isso vai desde baixar um container até rodá-lo.
+[Este artigo](https://medium.com/techbeatly/container-runtimes-deep-dive-77eb0e511939) escrito por [Nived Velayudhan](https://nivedv.medium.com/) aprofunda mais sobre o assunto. Também vale mencionar a [própria documentação oficial da especificação do runtime](https://github.com/opencontainers/runtime-spec/blob/main/spec.md)
+
+### driver
+
+O driver é responsável por prover o conjunto de apis nas quais o usuário irá interagir com o ecossistema de containers. Em resumo, provê os comandos usados nos CLIs e interfaces gráficas.
+
+## Instalando o minikube
+
+Para instalar a minikube não tem muito mistério, vamos seguir a [documentação oficial](https://minikube.sigs.k8s.io/docs/start/).
+Existem 2 formas de instalar para quem usa distribuições baseadas em debian (meu caso): baixando os binários ou baixando o pacote debian. No tutorial vou mostrar como instalar utilizando o pacote debian, pois foi a forma que eu instalei.
+
+O primeiro passo é rodar o comando curl e baixar a última versão:
+
+```sh
+curl -LO https://storage.googleapis.com/minikube/releases/latest/minikube_latest_amd64.deb
+```
+
+Em seguida instalar o pacote:
+
+```sh
+sudo dpkg -i minikube_latest_amd64.deb
+```
+Pronto! Minikube instalado
+
+## Instalando o kubectl
+
+Não podemos executar nossos comandos kubernetes sem a ferramenta que serve para isso.
+Novamente indo para a [documentação oficial](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/), basta seguir os passos informados lá. Para o meu caso utilizei o passo-a-passo do Ubuntu.
+
+Primeiro é necessário atualizar o package index e instalar algumas ferramentas necessárias para poder baixar o Kubernetes via apt:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y apt-transport-https ca-certificates curl
+```
+
+Em seguida baixar a chave pública do GCP e adicionar o repositório do Kubernetes ao repositório do apt:
+
+```sh
+sudo curl -fsSLo /usr/share/keyrings/kubernetes-archive-keyring.gpg https://packages.cloud.google.com/apt/doc/apt-key.gpg
+echo "deb [signed-by=/usr/share/keyrings/kubernetes-archive-keyring.gpg] https://apt.kubernetes.io/ kubernetes-xenial main" | sudo tee /etc/apt/sources.list.d/kubernetes.list
+```
+
+Por fim, reatualizar o package index para buscar as informações do novo repositório e instalar o kubectl:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y kubectl
+```
+
+## Instalando o CRI-O
+
+De acordo com a [documentação do minikube](https://minikube.sigs.k8s.io/docs/drivers/podman/#usage), para utilizar o podman é necessário instalar um runtime. E o runtime que a própria documentação indica é o CRI-O.
+
+Para instalá-lo vamos usar a [documentação oficial do CRI-O](https://cri-o.io/)
+
+Assim como no último post, vamos começar importanto o arquivo /etc/os-release para as variáveis de ambiente:
+
+```sh
+. /etc/os-release
+```
+
+Com essas variáveis importadas, podemos baixar os repositórios necessários
+
+```sh
+CRIO_VERSION=1.23
+sudo echo "deb https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/stable/x{$Name}_{$VERSION_ID}/ /" > /etc/apt/sources.list.d/devel:kubic:libcontainers:stable.list
+sudo echo "deb http://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/stable:/cri-o:/{$CRIO_VERSION}/x{$Name}_{$VERSION_ID}/ /" > /etc/apt/sources.list.d/devel:kubic:libcontainers:stable:cri-o:{$CRIO_VERSION}.list
+```
+
+> A variável CRIO_VERSION deve ser preenchida com a versão desejada. Na data desta publicação é a 1.23.
+
+Agora adicionamos as chaves ao apt-key:
+
+```sh
+sudo curl -L https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/stable/x{$Name}_{$VERSION_ID}/Release.key | apt-key add -
+sudo curl -L https://download.opensuse.org/repositories/devel:kubic:libcontainers:stable:cri-o:{$CRIO_VERSION}/x{$Name}_{$VERSION_ID}/Release.key | apt-key add -
+```
+
+E por fim instalamos a nossa última ferramenta necessária para rodar o minikube com o podman:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y cri-o cri-o-runc
+```
+## Finalmente rodando o minikube
+
+Depois dessa pequena odisséia de instalação, é hora de colocar o minikube para rodar com o podman. O comando exige passar as opções de driver e container runtime, porém nada de extraordinário:
+
+```sh
+minikube start --driver=podman --container-runtime=cri-o
+```
+
+
+// Aqui posso criar um novo post para isso
+## Alternativa rootless para o minikube
+
+Como mencionado [nesta issue](https://github.com/kubernetes/minikube/issues/8719), os drivers do minikube devem executar em modo rootful. O principal risco de rodar o driver em modo root é a chance de ocorrer uma escalada de privilégios até o host. Para evitar este tipo de problema vamos recorrer a uma alternativa rootless: O usernetes
+
+## Referencias
+
+- [documentação oficial de instalação do minikube](https://minikube.sigs.k8s.io/docs/start/)
+- [documentação oficial de instalação do kubectl](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/)
+- [documentação oficial de instalação do CRI-O](https://cri-o.io/)
+- [documentação minikube utilizando podman como driver](https://minikube.sigs.k8s.io/docs/drivers/podman/)
+- [post conceitos de driver e runtime. Autor: Nived Velayuhan](https://medium.com/techbeatly/container-runtimes-deep-dive-77eb0e511939)
+  - [link alternativo do post](https://opensource.com/article/20/12/containers-101)
+- [documentação da Spec do runtime pela OCI](https://github.com/opencontainers/runtime-spec/blob/main/spec.md)
+- [discussão do porque o podman deve rodar em rootful com minikube](https://github.com/kubernetes/minikube/issues/8719)
+https://github.com/rootless-containers/usernetes
+https://github.com/kubernetes/minikube/pull/8417 (problema de download das imagens)
