@@ -2,19 +2,21 @@
 
 Agora que já instalamos o podman no WSL é hora de começar a briga para fazer o kubernetes usar o podman no lugar do docker. Neste post vou instalar e configurar o [minikube](https://minikube.sigs.k8s.io/docs/) pelo fato dele ser a distribuição mais popular de kubernetes para ambiente de desenvolvimento.
 
-Para fazer o podman rodar rodar junto com o minikube, precisaremos instalar 3 ferramentas:
+Para fazer o podman rodar em conjunto com o minikube, precisaremos instalar 3 ferramentas:
 
 - O próprio minikube
 - O kubectl
-- Um runtime, que no nosso caso será o CRI-O
+- Um runtime (escolhi o CRI-O)
 
 Como o post ficou grande e cheio de seções que podem ser puladas dependendo do que já esta instalado a configurado na máquina, julguei necessário colocar um índice.
+
 De nada :wink:
-#adicionar o indice
+
+# adicionar o indice
 
 ## Entendendo os conceitos de driver e runtime
 
-> Sessão opcional: se você já entende o que são os conceitos de driver runtime ou não quer ir direto para a instalação pode pular para a [instalação do minikube](#instalando-o-minikube)
+> Sessão opcional: se você já entende o que são os conceitos de driver e runtime ou quer ir direto para a instalação pode pular para a [instalação do minikube](#instalando-o-minikube)
 Antes de começar com o hands on de verdade, primeiro é necessário entender o básico de driver e runtime no mundo de containers.
 
 ### Runtime
@@ -22,7 +24,7 @@ Antes de começar com o hands on de verdade, primeiro é necessário entender o 
 O runtime é responsável por controlar todo o ciclo de vida do container. Isso vai desde baixar um container até rodá-lo.
 [Este artigo](https://medium.com/techbeatly/container-runtimes-deep-dive-77eb0e511939) escrito por [Nived Velayudhan](https://nivedv.medium.com/) aprofunda mais sobre o assunto. Também vale mencionar a [própria documentação oficial da especificação do runtime](https://github.com/opencontainers/runtime-spec/blob/main/spec.md)
 
-### driver
+### Driver
 
 O driver é responsável por prover o conjunto de apis nas quais o usuário irá interagir com o ecossistema de containers. Em resumo, provê os comandos usados nos CLIs e interfaces gráficas.
 
@@ -42,6 +44,7 @@ Em seguida instalar o pacote:
 ```sh
 sudo dpkg -i minikube_latest_amd64.deb
 ```
+
 Pronto! Minikube instalado
 
 ## Instalando o kubectl
@@ -72,7 +75,7 @@ sudo apt-get install -y kubectl
 
 ## Instalando o CRI-O
 
-De acordo com a [documentação do minikube](https://minikube.sigs.k8s.io/docs/drivers/podman/#usage), para utilizar o podman é necessário instalar um runtime. E o runtime que a própria documentação indica é o CRI-O.
+De acordo com a [documentação do minikube](https://minikube.sigs.k8s.io/docs/drivers/podman/#usage), para utilizar o podman é necessário instalar um runtime. E o runtime recomendado pela própria documentação é o CRI-O.
 
 Para instalá-lo vamos usar a [documentação oficial do CRI-O](https://cri-o.io/)
 
@@ -105,7 +108,7 @@ E por fim instalamos a nossa última ferramenta necessária para rodar o minikub
 sudo apt-get update
 sudo apt-get install -y cri-o cri-o-runc
 ```
-## Finalmente rodando o minikube
+## Rodando o minikube
 
 Depois dessa pequena odisséia de instalação, é hora de colocar o minikube para rodar com o podman. O comando exige passar as opções de driver e container runtime, porém nada de extraordinário:
 
@@ -113,6 +116,63 @@ Depois dessa pequena odisséia de instalação, é hora de colocar o minikube pa
 minikube start --driver=podman --container-runtime=cri-o
 ```
 
+Ao executar o comando recebemos a seguinte mensagem
+
+```sh
+😄  minikube v1.25.2 on Ubuntu 20.04 (amd64)
+✨  Using the podman driver based on existing profile
+
+💣  Exiting due to PROVIDER_PODMAN_NOT_RUNNING: "sudo -k -n podman version --format " exit status 1: sudo: a password is required
+💡  Suggestion: Add your user to the 'sudoers' file: 'myuser ALL=(ALL) NOPASSWD: /usr/bin/podman'
+📘  Documentation: https://podman.io
+```
+
+Se o leitor pensou a mesma coisa que eu a primeira vez que viu essa mensagem, certamente deve ter tentado rodar o minikube com sudo e recebeu o erro abaixo:
+
+```sh
+😄  minikube v1.25.2 on Ubuntu 20.04 (amd64)
+✨  Using the podman driver based on user configuration
+🛑  The "podman" driver should not be used with root privileges.
+💡  If you are running minikube within a VM, consider using --driver=none:
+📘    https://minikube.sigs.k8s.io/docs/reference/drivers/none/
+
+❌  Exiting due to DRV_AS_ROOT: The "podman" driver should not be used with root privileges.
+```
+
+O podman por ser construído utilizando a premissa rootless, não permite que o minikube seja rodado como rootfull quando utilizá-o como driver.
+
+A solução é seguir a sugestão dada na primeira execução
+
+### Adiconando o Podman ao sudoers
+
+Apesar de ser uma etapa rápida de fazer, vale parar 1 minuto para entender o que é o sudoers e o que ele faz antes de executar o comando.
+
+> sudoers é um arquivo utilizado para definir o nível de permissão de execução de comandos no modo super usuário. Neste arquivo é possível definir desde permissão de execução de comandos em um programa em específico até execução total e irrestrita.
+> Para mais informações e entendimento recomendo a [leitura deste post](https://www.linux.com/training-tutorials/configuring-linux-sudoers-file/) e a [leitura do man do arquivo sudoers](https://linux.die.net/man/5/sudoers).
+
+Execute o comando `sudo visudo` e adicione a seginte linha no final do arquivo:
+
+```sh
+myuser ALL=(ALL) NOPASSWD: /usr/bin/podman
+```
+
+Explicando o nível de permissão que estamos atribuindo:
+
+O usuário *myuser* pode executar qualquer comando dentro do programa */usr/bin/podman* sem a necessidade de informar o password.
+
+Com a configuração adicionada podemos rodar o minikube sem grandes problemas.
+
+### Erro ao executar o minikube
+
+Ao tentar rodar o minikube pela primeira vez talvez ocorra o erro de download de imagem KIC (perdi o texto certo do erro :sweat_smile:). Para resolver esse problema é necessário baixar a imagem manualmente com o comando:
+
+```sh
+minikube start --driver=podman --container-runtime=cri-o --download-only=true
+```
+
+Após o término do download basta executar o minikube novamente
+
+## Deploy
 
 // Aqui posso criar um novo post para isso
 ## Alternativa rootless para o minikube
@@ -129,5 +189,5 @@ Como mencionado [nesta issue](https://github.com/kubernetes/minikube/issues/8719
   - [link alternativo do post](https://opensource.com/article/20/12/containers-101)
 - [documentação da Spec do runtime pela OCI](https://github.com/opencontainers/runtime-spec/blob/main/spec.md)
 - [discussão do porque o podman deve rodar em rootful com minikube](https://github.com/kubernetes/minikube/issues/8719)
-https://github.com/rootless-containers/usernetes
+- [usernetes: alternativa rootless para o minikube](https://github.com/rootless-containers/usernetes)
 https://github.com/kubernetes/minikube/pull/8417 (problema de download das imagens)
