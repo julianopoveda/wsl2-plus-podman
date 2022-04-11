@@ -12,7 +12,12 @@ Como o post ficou grande e cheio de seções que podem ser puladas dependendo do
 
 De nada :wink:
 
-# adicionar o indice
+<!-- # adicionar o indice -->
+## Índice
+
+1. [Entendendo os conceitos de driver e runtime](#entendendo-os-conceitos-de-driver-e-runtime)
+2. [Instalando o minikube](#instalando-o-minikube)
+3. 
 
 ## Entendendo os conceitos de driver e runtime
 
@@ -108,6 +113,7 @@ E por fim instalamos a nossa última ferramenta necessária para rodar o minikub
 sudo apt-get update
 sudo apt-get install -y cri-o cri-o-runc
 ```
+
 ## Rodando o minikube
 
 Depois dessa pequena odisséia de instalação, é hora de colocar o minikube para rodar com o podman. O comando exige passar as opções de driver e container runtime, porém nada de extraordinário:
@@ -174,10 +180,255 @@ Após o término do download basta executar o minikube novamente
 
 ## Deploy
 
-// Aqui posso criar um novo post para isso
+Com tudo configurado, é hora de criar um deploy e publicar nossa aplicação de teste.
+Para isso crie um arquivo *.yaml* igual ao exemplo abaixo (ou pega ele pronto no repositório :wink:)
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: juridico-deployment
+  labels:
+    app: juridico
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: juridico
+  template:
+    metadata:
+      labels:
+        app: juridico
+    spec:
+      containers:
+      - name: juridicoapp
+        image: localhost/juridico:latest
+        imagePullPolicy: IfNotPresent
+        ports: 
+        - containerPort: 3001
+```
+
+Com o **deployment.yaml** criado, execute o comando
+
+```sh
+kubectl apply -f <path-to-deployment-file>/deployment.yaml
+```
+
+Para ver se o deployment foi feito rode o comando:
+
+```sh
+kubectl get deployments juridico-deployment
+```
+
+o resultado deve ser algo parecido com:
+
+```sh
+NAME                  READY   UP-TO-DATE   AVAILABLE   AGE
+juridico-deployment   2/2     2            2           15d
+```
+
+E para ver os pods criados:
+
+```sh
+kubectl get pods -l app=juridico
+```
+
+A saída deve ser algo parecido com:
+
+```sh
+NAME                                    READY   STATUS             RESTARTS   AGE
+juridico-deployment-86b6b47b6-j5l9n     1/1     Running            4          15d
+juridico-deployment-86b6b47b6-lzkjq     1/1     Running            4          15d
+```
+
+Se por ventura no status estiver mensagens do tipo `ImagePullBackOff` ou `ErrImagePull`, provavelmente você deve possuir a imagem somente no cache do podman. Se esse for o caso, é necessário fazer um dos 3 passos:
+
+- Subir a imagem para algum registry remoto (dockerhub, quay.io)
+- Criar um [registry local](https://minikube.sigs.k8s.io/docs/handbook/registry/)
+- Subir a imagem para o cache do minikube
+
+### Adicionando a imagem ao cache do minikube
+
+Se você assim como eu está tentando fazer um teste 100% local, sem dependender de registrys externos e subir mais uma aplicação, antes de ter tudo rodando é necessário executar mais esse passo. O processo é tedioso, porém pouco complexo
+
+Primeiro é necessário exportar a imagem para um arquivo *.tar* com o comando:
+
+```sh
+podman save -o juridico.tar localhost/juridico:latest
+```
+
+Depois basta importar a imagem no minikube utilizando o comando:
+
+```sh
+minikube image load juridico.tar
+```
+
+Feito isso, basta reiniciar o minikube que o problema deve estar solucionado.
+
+## Criando o service
+
+O próximo passo é criar uma forma de nos comunicarmos com o sistema independente da quantidade de pods instanciados e qual o IP do pod que está rodando no momento.
+
+Para criar a service seguimos o mesmo passo do deployment e criamos um arquivo *.yaml* conforme abaixo:
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: juridico-service
+  labels:
+    app: juridico
+spec:
+  type: NodePort
+  selector:
+    app: juridico
+  ports:
+    - port: 3001
+      protocol: TCP
+      nodePort: 30001
+```
+
+Com o **service.yaml** criado, execute o comando
+
+```sh
+kubectl apply -f <path-to-service-file>/service.yaml
+```
+
+Para ver se o service foi criado rode o comando:
+
+```sh
+kubectl get services juridico-service
+```
+
+o resultado deve ser algo parecido com:
+
+```sh
+NAME       TYPE       CLUSTER-IP     EXTERNAL-IP   PORT(S)          AGE
+juridico   NodePort   10.109.72.98   <none>        3001:30001/TCP   15d
+```
+
+Com a service configurada as outras aplicações já conseguem resolver o nome do sistema independente do scale up ou down dos pods.
+
+## Expondo a aplicação para fora do Kubernetes
+
+Mesmo com a service configurada ainda não é possível realizar um acesso de fora do kubernetes. Para isso é necessária a utilização de um componente de rotas para expor a aplicação para fora e rotear as requisições para a aplicação. Nas minhas pesquisas encontrei duas formas de fazer o encaminhamento: usando o próprio minikube e usando o ingress.
+
+### [Minikube Service](https://minikube.sigs.k8s.io/docs/commands/service/)
+
+O próprio minikube possui um comando que expõe a service para fora do kubernetes de forma simples e direta, podendo expor todas as services ou somente uma em específica. Para expor a aplicação deste post execute o comando abaixo:
+
+```sh
+minikube service --url juridico-service
+```
+
+O resultado será algo parecido com:
+
+```sh
+ minikube service juridico
+🏃  Starting tunnel for service juridico.
+🎉  Opening service default/juridico in default browser...
+👉  http://192.168.49.2:30001
+```
+
+Rodando o comando curl na url mostrada o valor retornado é a lista de todos os processos presentes no db.
+
+<!-- Essa etapa não funciona sem o tunnel habilitado -->
+### Utilizando o Ingress
+
+Outra forma de expor a aplicação para fora do kubernetes é utilizando o [Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/). Para tornar disponível o Ingress dentro do minikube é necessário ativar o addon do ingress. É possível fazer de 2 formas:
+
+- Rodando junto com o inicio do minikube
+  
+  ```sh
+    minikube start --driver=podman --container-runtime=cri-o --addons ingress
+  ```
+
+- Ativando como um comando a parte
+  
+  ```sh
+    minikube addons enable ingress
+  ```
+
+O próximo passo é criar um novo *.yaml* contendo a configuração do Ingress:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: juridico-route 
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: / 
+spec:
+  rules:
+  - host: "juridico.com"
+    http:
+      paths:
+        - path: /
+          pathType: Prefix
+          backend:
+            service:
+              name: juridico
+              port: 
+                number: 30001
+```
+
+e realizar o deploy com o comando:
+
+```sh
+kubectl apply -f <path-to-ingress-file>/ingress.yaml
+```
+
+Para verificar o status do deploy basta rodar o comando:
+
+```sh
+kubectl get ingress juridico-route
+```
+
+o resultado deve ser algo parecido com:
+
+```sh
+NAME             CLASS   HOSTS          ADDRESS        PORTS   AGE
+juridico-route   nginx   juridico.com   192.168.49.2   80      15d
+```
+
+Assim como na sessão anterior ao rodar o comando curl no ip mostrado no resultado o valor retornado é a lista de todos os processos presentes no db.
+
+## Acessando a aplicação fora do WSL
+
+Até o momento foi realizado um monte de testes dentro do WSL e tudo tem ocorrido bem. Porém ao tentar chamar a URL a partir da máquina host(Windows) ela não encontrará a rota (404). Isso acontece porque o minikube assume um IP interno acessível somente pelo próprio WSL. Para tornar o sistema acessível é necessário utilizar o comando de port forwarding.
+
+Para habilitar port fowarding para a service execute o comando:
+
+```sh
+kubectl port-forward service/juridico-deployment 3001:3001
+```
+
+O resultado deve ser algo semelhante ao que segue:
+
+```sh
+Forwarding from 127.0.0.1:3001 -> 3001
+Forwarding from [::1]:3001 -> 3001
+Handling connection for 3001
+Handling connection for 3001
+```
+
+> Infelizmente ao executar o comando de port forward o terminal fica preso e só é liberado ao encerrar o port-forward
+
+Agora sim é possível chamar o sistema utilizando a URL <http://localhost:3001> diretamente da máquina host.
+<!-- // Aqui posso criar um novo post para isso -->
+
 ## Alternativa rootless para o minikube
 
 Como mencionado [nesta issue](https://github.com/kubernetes/minikube/issues/8719), os drivers do minikube devem executar em modo rootful. O principal risco de rodar o driver em modo root é a chance de ocorrer uma escalada de privilégios até o host. Para evitar este tipo de problema vamos recorrer a uma alternativa rootless: O usernetes
+
+## Impressões e Conclusão
+
+Rodar o minikube utilizando o podman como runtime se provou um desafio grande e demandou muito estudo para fazer tudo rodar corretamente. O principal problema foi tornar a aplicação acessível da máquina host.
+Um ponto que me chamou atenção é que durante a configuração do ecossistema é a incapacidade que o minikube tem de operar em modo rootless e as alterções necessárias para "forçar" o podman em modo rootful. Isso me levou a começar a estudar como funciona o userneter e quem sabe trazer um post novo para a série.
+
+Por fim, vejo que o podman ainda precisa percorrer algum caminho para se tornar fácil de ser integrado e configurado como driver das distribuições mais populares de kubernetes para desenvolvedores assim como o docker é hoje.
+
+Todos os arquivos e sistemas utilizados nesse post estão disponíveis no meu github no repositório [wsl plus podman](https://github.com/julianopoveda/wsl2-plus-podman).
 
 ## Referencias
 
@@ -190,4 +441,4 @@ Como mencionado [nesta issue](https://github.com/kubernetes/minikube/issues/8719
 - [documentação da Spec do runtime pela OCI](https://github.com/opencontainers/runtime-spec/blob/main/spec.md)
 - [discussão do porque o podman deve rodar em rootful com minikube](https://github.com/kubernetes/minikube/issues/8719)
 - [usernetes: alternativa rootless para o minikube](https://github.com/rootless-containers/usernetes)
-https://github.com/kubernetes/minikube/pull/8417 (problema de download das imagens)
+- [problema de download das imagens](https://github.com/kubernetes/minikube/pull/8417)
