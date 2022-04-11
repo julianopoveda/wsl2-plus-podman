@@ -12,12 +12,28 @@ Como o post ficou grande e cheio de seções que podem ser puladas dependendo do
 
 De nada :wink:
 
-<!-- # adicionar o indice -->
 ## Índice
 
-1. [Entendendo os conceitos de driver e runtime](#entendendo-os-conceitos-de-driver-e-runtime)
-2. [Instalando o minikube](#instalando-o-minikube)
-3. 
+- [Podman + minikube](#podman--minikube)
+  - [Índice](#índice)
+  - [Entendendo os conceitos de driver e runtime](#entendendo-os-conceitos-de-driver-e-runtime)
+    - [Runtime](#runtime)
+    - [Driver](#driver)
+  - [Instalando o minikube](#instalando-o-minikube)
+  - [Instalando o kubectl](#instalando-o-kubectl)
+  - [Instalando o CRI-O](#instalando-o-cri-o)
+  - [Rodando o minikube](#rodando-o-minikube)
+    - [Adiconando o Podman ao sudoers](#adiconando-o-podman-ao-sudoers)
+    - [Erro ao executar o minikube](#erro-ao-executar-o-minikube)
+  - [Deploy da aplicação](#deploy-da-aplicação)
+    - [Adicionando a imagem ao cache do minikube](#adicionando-a-imagem-ao-cache-do-minikube)
+  - [Criando a service](#criando-a-service)
+  - [Expondo a aplicação para fora do Kubernetes](#expondo-a-aplicação-para-fora-do-kubernetes)
+    - [Minikube Service](#minikube-service)
+  - [Acessando a aplicação fora do WSL](#acessando-a-aplicação-fora-do-wsl)
+  - [Alternativa rootless para o minikube](#alternativa-rootless-para-o-minikube)
+  - [Impressões e Conclusão](#impressões-e-conclusão)
+  - [Referencias](#referencias)
 
 ## Entendendo os conceitos de driver e runtime
 
@@ -178,7 +194,7 @@ minikube start --driver=podman --container-runtime=cri-o --download-only=true
 
 Após o término do download basta executar o minikube novamente
 
-## Deploy
+## Deploy da aplicação
 
 Com tudo configurado, é hora de criar um deploy e publicar nossa aplicação de teste.
 Para isso crie um arquivo *.yaml* igual ao exemplo abaixo (ou pega ele pronto no repositório :wink:)
@@ -265,7 +281,7 @@ minikube image load juridico.tar
 
 Feito isso, basta reiniciar o minikube que o problema deve estar solucionado.
 
-## Criando o service
+## Criando a service
 
 O próximo passo é criar uma forma de nos comunicarmos com o sistema independente da quantidade de pods instanciados e qual o IP do pod que está rodando no momento.
 
@@ -311,7 +327,7 @@ Com a service configurada as outras aplicações já conseguem resolver o nome d
 
 ## Expondo a aplicação para fora do Kubernetes
 
-Mesmo com a service configurada ainda não é possível realizar um acesso de fora do kubernetes. Para isso é necessária a utilização de um componente de rotas para expor a aplicação para fora e rotear as requisições para a aplicação. Nas minhas pesquisas encontrei duas formas de fazer o encaminhamento: usando o próprio minikube e usando o ingress.
+Mesmo com a service configurada ainda não é possível realizar um acesso de fora do kubernetes. Para isso é necessária a utilização de um componente de rotas para expor a aplicação para fora e rotear as requisições para a aplicação. Nas minhas pesquisas encontrei duas formas de fazer o encaminhamento: usando o próprio minikube e usando o ingress. Aqui irei apresentar somente a primeira.
 
 ### [Minikube Service](https://minikube.sigs.k8s.io/docs/commands/service/)
 
@@ -331,67 +347,6 @@ O resultado será algo parecido com:
 ```
 
 Rodando o comando curl na url mostrada o valor retornado é a lista de todos os processos presentes no db.
-
-<!-- Essa etapa não funciona sem o tunnel habilitado -->
-### Utilizando o Ingress
-
-Outra forma de expor a aplicação para fora do kubernetes é utilizando o [Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/). Para tornar disponível o Ingress dentro do minikube é necessário ativar o addon do ingress. É possível fazer de 2 formas:
-
-- Rodando junto com o inicio do minikube
-  
-  ```sh
-    minikube start --driver=podman --container-runtime=cri-o --addons ingress
-  ```
-
-- Ativando como um comando a parte
-  
-  ```sh
-    minikube addons enable ingress
-  ```
-
-O próximo passo é criar um novo *.yaml* contendo a configuração do Ingress:
-
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: juridico-route 
-  annotations:
-    nginx.ingress.kubernetes.io/rewrite-target: / 
-spec:
-  rules:
-  - host: "juridico.com"
-    http:
-      paths:
-        - path: /
-          pathType: Prefix
-          backend:
-            service:
-              name: juridico
-              port: 
-                number: 30001
-```
-
-e realizar o deploy com o comando:
-
-```sh
-kubectl apply -f <path-to-ingress-file>/ingress.yaml
-```
-
-Para verificar o status do deploy basta rodar o comando:
-
-```sh
-kubectl get ingress juridico-route
-```
-
-o resultado deve ser algo parecido com:
-
-```sh
-NAME             CLASS   HOSTS          ADDRESS        PORTS   AGE
-juridico-route   nginx   juridico.com   192.168.49.2   80      15d
-```
-
-Assim como na sessão anterior ao rodar o comando curl no ip mostrado no resultado o valor retornado é a lista de todos os processos presentes no db.
 
 ## Acessando a aplicação fora do WSL
 
@@ -442,3 +397,4 @@ Todos os arquivos e sistemas utilizados nesse post estão disponíveis no meu gi
 - [discussão do porque o podman deve rodar em rootful com minikube](https://github.com/kubernetes/minikube/issues/8719)
 - [usernetes: alternativa rootless para o minikube](https://github.com/rootless-containers/usernetes)
 - [problema de download das imagens](https://github.com/kubernetes/minikube/pull/8417)
+  
