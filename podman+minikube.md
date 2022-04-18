@@ -106,7 +106,7 @@ Assim como no último post, vamos começar importanto o arquivo /etc/os-release 
 . /etc/os-release
 ```
 
-Com essas variáveis importadas, podemos baixar os repositórios necessários
+Com essas variáveis importadas, podemos baixar os repositórios necessários:
 
 ```sh
 CRIO_VERSION=1.23
@@ -138,7 +138,7 @@ Depois dessa pequena odisséia de instalação, é hora de colocar o minikube pa
 minikube start --driver=podman --container-runtime=cri-o
 ```
 
-Ao executar o comando recebemos a seguinte mensagem
+Ao executar o comando recebemos a seguinte mensagem:
 
 ```sh
 😄  minikube v1.25.2 on Ubuntu 20.04 (amd64)
@@ -331,7 +331,7 @@ Mesmo com a service configurada ainda não é possível realizar um acesso de fo
 
 ### [Minikube Service](https://minikube.sigs.k8s.io/docs/commands/service/)
 
-O próprio minikube possui um comando que expõe a service para fora do kubernetes de forma simples e direta, podendo expor todas as services ou somente uma em específica. Para expor a aplicação deste post execute o comando abaixo:
+O próprio minikube possui um comando que expõe a service para fora do kubernetes de forma simples e direta, podendo expor todas as services ou somente uma em específico. Para expor a aplicação deste post execute o comando abaixo:
 
 ```sh
 minikube service --url juridico-service
@@ -350,7 +350,7 @@ Rodando o comando curl na url mostrada o valor retornado é a lista de todos os 
 
 ## Acessando a aplicação fora do WSL
 
-Até o momento foi realizado um monte de testes dentro do WSL e tudo tem ocorrido bem. Porém ao tentar chamar a URL a partir da máquina host(Windows) ela não encontrará a rota (404). Isso acontece porque o minikube assume um IP interno acessível somente pelo próprio WSL. Para tornar o sistema acessível é necessário utilizar o comando de port forwarding.
+Até o momento foram realizados inúmeros testes dentro do WSL e tudo tem ocorrido bem. Porém ao tentar chamar a URL a partir da máquina host(Windows) ela não encontrará a rota (404). Isso acontece porque o minikube assume um IP interno acessível somente pelo próprio WSL. Para tornar o sistema acessível é necessário utilizar o comando de port forwarding.
 
 Para habilitar port fowarding para a service execute o comando:
 
